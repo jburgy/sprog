@@ -23,6 +23,8 @@ jobs:
       with:
         version: "latest"
     - run: uv run pyright
+    - run: uv run ty check
+      continue-on-error: true # existing diagnostics; make blocking once fixed
     - run: uv run pytest
       env:
         pytest_github_report: true
