@@ -1,12 +1,19 @@
+# Copyright (c) 2024 Jan Burgy
 """Common functions in Linear Programming."""
 
 # ruff: noqa: S101
+
+from typing import cast, overload
 
 import pandas as pd
 
 from sprog.extension import LinearVariable, LinearVariableArray
 
 
+@overload
+def pos(s: pd.Series) -> pd.Series: ...
+@overload
+def pos(s: LinearVariableArray) -> LinearVariableArray: ...
 def pos(s: pd.Series | LinearVariableArray) -> pd.Series | LinearVariableArray:
     """Positive part of :code:`s`.
 
@@ -20,7 +27,8 @@ def pos(s: pd.Series | LinearVariableArray) -> pd.Series | LinearVariableArray:
     assert isinstance(s, LinearVariableArray) or isinstance(s.dtype, LinearVariable)
 
     excess = LinearVariableArray(len(s))
-    excess.slacks.append((s.array if isinstance(s, pd.Series) else s) - excess)  # pyright: ignore[reportOperatorIssue]
+    array = cast("LinearVariableArray", s.array) if isinstance(s, pd.Series) else s
+    excess.slacks.append(array - excess)
     return (
         pd.Series(
             excess,

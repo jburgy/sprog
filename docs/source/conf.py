@@ -1,3 +1,4 @@
+# Copyright (c) 2024 Jan Burgy
 # ruff: noqa: A001, D100, INP001
 
 import sys

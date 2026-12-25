@@ -1,9 +1,13 @@
+# Copyright (c) 2024 Jan Burgy
 """Test margin-minimizing (leverage maximizing) portfolio allocation."""
 
 # flake8: noqa: E203
 # ruff: noqa: RUF018, S101, SLF001
 
-from importlib.resources import files
+from functools import reduce
+from operator import add
+from pathlib import Path
+from typing import Any, cast
 
 import numpy as np
 import pandas as pd
@@ -20,13 +24,13 @@ from tests import resources
 def portfolio() -> pd.DataFrame:
     """Use LSEQ as sample portfolio of US equities."""
     columns = {"TICKER": "Symbol", "VALUE (USD)": "MV"}
-    rc = files(resources)
+    rc = Path(next(iter(resources.__path__)))
     holdings = pd.read_csv(
-        rc.joinpath("Harbor_Long-Short_Equity_ETF_holdings_20241022.csv"),  # pyright: ignore[reportArgumentType]
-        usecols=columns,  # pyright: ignore[reportArgumentType]
+        rc / "Harbor_Long-Short_Equity_ETF_holdings_20241022.csv",
+        usecols=list(columns),
     ).rename(columns=columns)
     screener = pd.read_csv(
-        rc.joinpath("nasdaq_screener_1729696921350.csv"),  # pyright: ignore[reportArgumentType]
+        rc / "nasdaq_screener_1729696921350.csv",
         index_col="Symbol",
         usecols=["Symbol", "Sector"],
     )
@@ -62,6 +66,7 @@ def broker_parameters() -> pd.DataFrame:
 def _margin(
     portfolio: pd.DataFrame,
     broker: str,
+    *,
     base_rate: float,
     skew_threshold: float,
     skew_penalty_rate: float,
@@ -81,13 +86,14 @@ def _margin(
         gmv * base_rate
         + np.full((1, 1), skew_penalty_rate) @ long_excess
         + np.full((1, 1), skew_penalty_rate) @ short_excess
-        + np.full((1, len(sector_excess)), sector_penalty_rate) @ sector_excess.array  # pyright: ignore[reportAttributeAccessIssue]
+        + np.full((1, len(sector_excess)), sector_penalty_rate) @ sector_excess.array
     )
 
 
 def _check_margin(
     portfolio: pd.DataFrame,
     broker: str,
+    *,
     base_rate: float,
     skew_threshold: float,
     skew_penalty_rate: float,
@@ -116,18 +122,25 @@ def test_allocation(portfolio: pd.DataFrame, broker_parameters: pd.DataFrame) ->
     portfolio["broker_1"] = sign @ LinearVariableArray(m)
     portfolio["broker_2"] = sign @ LinearVariableArray(m)
 
-    c = sum(
-        _margin(portfolio, broker, **parameters)  # pyright: ignore[reportArgumentType, reportCallIssue]
-        for broker, parameters in broker_parameters.items()
+    c = reduce(
+        add,
+        (
+            _margin(portfolio, str(broker), **parameters)
+            for broker, parameters in broker_parameters.items()
+        ),
     )
     slacks = LinearVariableArray._concat_same_type(LinearVariableArray.slacks)
-    solution = optimize.linprog(  # pyright: ignore[reportCallIssue]
-        c=c,
-        A_ub=sparse.csr_array(slacks),  # pyright: ignore[reportArgumentType]
+    # scipy-stubs reject sparse arguments
+    solution = optimize.linprog(
+        c=cast("Any", c),
+        A_ub=cast("Any", sparse.csr_array(slacks)),
         b_ub=np.zeros(len(slacks)),
-        A_eq=sparse.csr_array(  # pyright: ignore[reportArgumentType, reportCallIssue]
-            (portfolio["broker_1"] + portfolio["broker_2"]).array,  # pyright: ignore[reportArgumentType]
-            shape=(m, c.shape[1]),  # pyright: ignore[reportAttributeAccessIssue]
+        A_eq=cast(
+            "Any",
+            sparse.csr_array(
+                cast("Any", (portfolio["broker_1"] + portfolio["broker_2"]).array),
+                shape=(m, c.shape[1]),
+            ),
         ),
         b_eq=portfolio["MV"],
     )
@@ -141,23 +154,28 @@ def test_allocation(portfolio: pd.DataFrame, broker_parameters: pd.DataFrame) ->
     portfolio["broker_2"] = portfolio["broker_2"].array @ solution.x
     margin_checks = pd.DataFrame.from_dict(
         {
-            broker: _check_margin(portfolio, broker, **parameters)  # pyright: ignore[reportArgumentType]
+            broker: _check_margin(portfolio, str(broker), **parameters)
             for broker, parameters in broker_parameters.items()
         }
     )
+
+    def expected(item: str, broker: str) -> float:
+        return cast("float", margin_checks.loc[item, broker])
+
     n = m + m
-    assert np.isclose(fun[0, :m].sum(), margin_checks.loc["base", "broker_1"])  # pyright: ignore[reportArgumentType, reportCallIssue]
-    assert np.isclose(fun[0, m:n].sum(), margin_checks.loc["base", "broker_2"])  # pyright: ignore[reportArgumentType, reportCallIssue]
-    assert np.isclose(fun[0, n], margin_checks.loc["long", "broker_1"])  # pyright: ignore[reportArgumentType, reportCallIssue]
-    assert np.isclose(fun[0, n + 1], margin_checks.loc["short", "broker_1"])  # pyright: ignore[reportArgumentType, reportCallIssue]
+    assert np.isclose(fun[0, :m].sum(), expected("base", "broker_1"))
+    assert np.isclose(fun[0, m:n].sum(), expected("base", "broker_2"))
+    assert np.isclose(fun[0, n], expected("long", "broker_1"))
+    assert np.isclose(fun[0, n + 1], expected("short", "broker_1"))
     assert np.allclose(fun[0, n + 1 : n + 10], 0.0)
-    assert np.isclose(  # pyright: ignore[reportCallIssue]
-        fun[0, n + 10 : n + 19].sum(), margin_checks.loc["sector", "broker_1"]  # pyright: ignore[reportArgumentType]
+    assert np.isclose(
+        fun[0, n + 10 : n + 19].sum(),
+        expected("sector", "broker_1"),
     )
-    assert np.isclose(fun[0, n + 20], margin_checks.loc["long", "broker_2"])  # pyright: ignore[reportArgumentType, reportCallIssue]
-    assert np.isclose(fun[0, n + 21], margin_checks.loc["short", "broker_2"])  # pyright: ignore[reportArgumentType, reportCallIssue]
+    assert np.isclose(fun[0, n + 20], expected("long", "broker_2"))
+    assert np.isclose(fun[0, n + 21], expected("short", "broker_2"))
     assert np.allclose(fun[0, n + 21 : n + 30], 0.0)
-    assert np.isclose(fun[0, n + 30 :].sum(), margin_checks.loc["sector", "broker_2"])  # pyright: ignore[reportArgumentType, reportCallIssue]
+    assert np.isclose(fun[0, n + 30 :].sum(), expected("sector", "broker_2"))
 
 
 if __name__ == "__main__":

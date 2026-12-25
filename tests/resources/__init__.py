@@ -1,3 +1,4 @@
+# Copyright (c) 2024 Jan Burgy
 """Static data for tests.
 
 Harbor_Long-Short_Equity_ETF_holdings_20241022.csv downloaded from

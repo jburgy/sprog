@@ -1,3 +1,4 @@
+# Copyright (c) 2024 Jan Burgy
 """See https://docs.mosek.com/latest/pythonfusion/examples-list.html#doc-example-file-baker-py."""  # noqa: E501
 
 # ruff: noqa: S101

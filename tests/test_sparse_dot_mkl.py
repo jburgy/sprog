@@ -1,3 +1,4 @@
+# Copyright (c) 2024 Jan Burgy
 """See https://community.intel.com/t5/Intel-oneAPI-Math-Kernel-Library/Pypi-mkl-devel-does-not-contain-symlinks/m-p/1641864."""  # noqa: E501
 
 # ruff: noqa: S101,S603
@@ -6,12 +7,16 @@ import os
 import shutil
 import subprocess
 import sys
-from ctypes.util import _is_elf  # pyright: ignore[reportAttributeAccessIssue]
 from pathlib import Path
 from typing import cast
 
 import pytest
 from packaging.version import parse
+
+
+def _is_elf(filename: bytes) -> bool:
+    with Path(os.fsdecode(filename)).open("rb") as file:
+        return file.read(4) == b"\x7fELF"
 
 
 @pytest.fixture

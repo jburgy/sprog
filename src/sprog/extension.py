@@ -1,3 +1,4 @@
+# Copyright (c) 2024 Jan Burgy
 """See :external+pandas:ref:`extending.extension-types`."""
 
 # flake8: noqa: E203
@@ -7,8 +8,9 @@ import numbers
 import os
 import sys
 from collections.abc import Sequence
+from operator import index
 from pathlib import Path
-from typing import Any, ClassVar, Self, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Self, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -20,15 +22,13 @@ from pandas._typing import (
     PositionalIndexer,
     TakeIndexer,
 )
+from pandas.api.types import is_integer
 from pandas.core.arrays.base import ExtensionArray
 from pandas.core.dtypes.dtypes import (
     ExtensionDtype,
     register_extension_dtype,
 )
-from pandas.core.indexers import is_scalar_indexer
-from pandas.core.ops import (
-    unpack_zerodim_and_defer,  # pyright: ignore[reportAttributeAccessIssue]
-)
+from pandas.core.ops.common import unpack_zerodim_and_defer
 from scipy import sparse
 from scipy.sparse._sputils import check_shape, get_index_dtype
 
@@ -43,6 +43,9 @@ os.environ["KMP_AFFINITY"] = "disabled"
 from sparse_dot_mkl import dot_product_mkl  # pyright: ignore[reportMissingImports]
 
 from sprog.sparse import gather, scatter  # noqa: E402
+
+if TYPE_CHECKING:
+    import builtins
 
 _offset: int = 0
 
@@ -60,12 +63,12 @@ class LinearVariable(np.float64, ExtensionDtype):
     char = "d"
 
     @classmethod
-    def construct_array_type(cls) -> "type[LinearVariableArray]":
+    def construct_array_type(cls) -> "builtins.type[LinearVariableArray]":
         """Return the array type associated with this dtype."""
         return LinearVariableArray
 
 
-class LinearVariableArray(sparse.csr_array, ExtensionArray):
+class LinearVariableArray(sparse.csr_array, ExtensionArray):  # ty: ignore[lost-keyword-for-regular-parameter]
     """An instance of :class:`pandas.api.extensions.ExtensionArray` to represent unknowns.
 
     This class contains *shared* :term:`mutable` state (:code:`slacks` class variable)
@@ -78,26 +81,23 @@ class LinearVariableArray(sparse.csr_array, ExtensionArray):
         self,
         arg1: Any,  # noqa: ANN401
         *,
-        shape: tuple | None = None,
+        shape: tuple[int, int] | None = None,
         dtype: ExtensionDtype | None = None,
         copy: bool = False,
     ) -> None:
         """Instantiate helper variables."""
         if isinstance(arg1, numbers.Integral):
             global _offset  # noqa: PLW0603
-            n = cast("int", arg1 + _offset)
-            arg1 = gather(
-                cast("Sequence[numbers.Integral]", range(_offset, n)),
-                m=cast("int", arg1),
-                n=n,
-            )
+            m = index(arg1)
+            n = m + _offset
+            arg1 = gather(range(_offset, n), m=m, n=n)
             _offset = n
-        super().__init__(arg1, shape=shape, dtype=dtype, copy=copy)  # pyright: ignore[reportArgumentType, reportCallIssue]
+        super().__init__(arg1, shape=shape, dtype=cast("Any", dtype), copy=copy)
 
     @classmethod
     def _from_sequence(
         cls,
-        data: Sequence[numbers.Integral],
+        data: Sequence[int],
         *,
         dtype: Dtype | None = None,
         copy: bool = False,  # noqa: ARG003
@@ -114,34 +114,30 @@ class LinearVariableArray(sparse.csr_array, ExtensionArray):
         return self.shape[0]
 
     @property
-    def ndim(self) -> int:  # pyright: ignore[reportIncompatibleMethodOverride]
+    def ndim(self) -> int:  # pyright: ignore[reportIncompatibleMethodOverride]  # ty: ignore[incompatible-property-override]
         """Trick pandas into thinking we're one dimensional."""
         return 1
 
-    def __matmul__(self, rhs: sparse.sparray) -> sparse.csr_array:  # pyright: ignore[reportIncompatibleMethodOverride]
+    def __matmul__(self, rhs: sparse.csr_array) -> sparse.csr_array:  # pyright: ignore[reportIncompatibleMethodOverride]  # ty: ignore[incompatible-method-override]
         """Matrix multiplication using binary `@` operator."""
-        n = len(rhs)  # pyright: ignore[reportArgumentType]
+        n = rhs.shape[0]
         return dot_product_mkl(  # pyright: ignore[reportReturnType]
-            sparse.csr_array(
-                self.resize(len(self), n)
-                if cast("tuple[int, ...]", self.shape)[1] < n
-                else self
-            ),
+            sparse.csr_array(self.resize(len(self), n) if self.shape[1] < n else self),
             rhs,
         )
 
-    def __rmatmul__(self, lhs: sparse.sparray) -> Self:  # pyright: ignore[reportIncompatibleMethodOverride]
+    def __rmatmul__(self, lhs: sparse.sparray) -> Self:  # pyright: ignore[reportIncompatibleMethodOverride]  # ty: ignore[incompatible-method-override]
         """Matrix multiplication using binary `@` operator."""
         return self.__class__(dot_product_mkl(lhs, sparse.csr_array(self)))
 
-    def __getitem__(self, key: PositionalIndexer) -> Self:  # pyright: ignore[reportIncompatibleMethodOverride]
+    def __getitem__(self, key: PositionalIndexer) -> Self:  # pyright: ignore[reportIncompatibleMethodOverride]  # ty: ignore[incompatible-method-override]
         """Object indexing using the `[]` operator."""
-        return self.take([key] if is_scalar_indexer(key, ndim=1) else key)  # pyright: ignore[reportArgumentType, reportCallIssue]
+        return self.take(cast("TakeIndexer", [key] if is_integer(key) else key))
 
-    def resize(self, *shape: int) -> Self:  # pyright: ignore[reportIncompatibleMethodOverride]
+    def resize(self, *shape: int) -> Self:  # pyright: ignore[reportIncompatibleMethodOverride]  # ty: ignore[incompatible-method-override]
         """Resize to dimensions given by shape."""
         shape = check_shape(shape)
-        m, n = cast("tuple[int, int]", self.shape)
+        m, n = self.shape
         if shape[0] < m:
             msg = f"{shape[0]=} must not be less than {m=}"
             raise ValueError(msg)
@@ -162,7 +158,7 @@ class LinearVariableArray(sparse.csr_array, ExtensionArray):
                 if m > 0
                 else self.indptr,
             ),
-            shape=shape,
+            shape=(shape[0], shape[1]),
             dtype=self.dtype,
         )
 
@@ -172,18 +168,18 @@ class LinearVariableArray(sparse.csr_array, ExtensionArray):
         # handle np.ndarray
         if isinstance(other, int) and other == 0:
             return self
-        m, n = cast("tuple[int, int]", self.shape)
+        m, n = self.shape
         if n < (n1 := other.shape[1]):
             return self.resize(m, n1) + other
-        return super().__add__(other)  # pyright: ignore[reportArgumentType, reportCallIssue]
+        return super().__add__(cast("sparse.csr_array", other))
 
     @unpack_zerodim_and_defer("__sub__")
     def __sub__(self, other: Self) -> Self:  # pyright: ignore[reportIncompatibleMethodOverride]
         """Implement self + other."""
-        m, n = cast("tuple[int, int]", self.shape)
-        m1, n1 = cast("tuple[int, int]", other.shape)
+        m, n = self.shape
+        m1, n1 = other.shape
         if sparse.issparse(other) and 1 == m1 < m:
-            other = gather([0] * m) @ other  # pyright: ignore[reportArgumentType, reportAssignmentType]
+            other = cast("Self", gather([0] * m) @ other)
         if n < n1:
             return self.resize(m, n1) - other
         if n1 < n:
@@ -191,17 +187,19 @@ class LinearVariableArray(sparse.csr_array, ExtensionArray):
         return super().__sub__(other)
 
     @property
-    def dtype(self) -> ExtensionDtype:  # pyright: ignore[reportIncompatibleMethodOverride]
+    def dtype(self) -> ExtensionDtype:  # pyright: ignore[reportIncompatibleMethodOverride]  # ty: ignore[incompatible-property-override]
         """Return an instance of ExtensionDtype."""
         return LinearVariable()
 
-    def astype(self, dtype: Dtype, *, copy: bool = False) -> ArrayLike:  # pyright: ignore[reportIncompatibleMethodOverride]
+    def astype(self, dtype: Dtype, *, copy: bool = False) -> ArrayLike:  # pyright: ignore[reportIncompatibleMethodOverride]  # ty: ignore[incompatible-method-override]
         """Avoid unnecessary copy."""
         if isinstance(dtype, LinearVariable) and not copy:
             return self
-        return super().astype(dtype=dtype, copy=copy)  # pyright: ignore[reportArgumentType, reportCallIssue]
+        return cast(
+            "ArrayLike", super().astype(cast("npt.DTypeLike", dtype), copy=copy)
+        )
 
-    def take(  # pyright: ignore[reportIncompatibleMethodOverride]
+    def take(  # pyright: ignore[reportIncompatibleMethodOverride]  # ty: ignore[lost-keyword-for-regular-parameter]
         self,
         indices: "TakeIndexer",
         *,
@@ -211,32 +209,32 @@ class LinearVariableArray(sparse.csr_array, ExtensionArray):
         """Take elements from an array."""
         assert pd.isna(fill_value)  # noqa: S101
         n = len(self)
-        return gather(np.arange(n)[indices], n=n) @ self  # pyright: ignore[reportArgumentType, reportReturnType]
+        return cast("Self", gather(np.arange(n)[indices], n=n) @ self)
 
     @classmethod
     def _concat_same_type(cls, to_concat: Sequence[Self]) -> Self:
         """Concatenate multiple array of this dtype."""
         data = np.concatenate([b.data for b in to_concat])
-        constant_dim = max(b._shape_as_2d[1] for b in to_concat)  # pyright: ignore[reportAttributeAccessIssue]
-        idx_dtype = get_index_dtype(  # pyright: ignore[reportCallIssue]
-            arrays=[b.indptr for b in to_concat],  # pyright: ignore[reportArgumentType]
+        constant_dim = max(b.shape[1] for b in to_concat)
+        idx_dtype = get_index_dtype(
+            arrays=tuple(b.indptr for b in to_concat),
             maxval=max(data.size, constant_dim),
         )
         indices = np.empty(data.size, dtype=idx_dtype)
         indptr = np.empty(
-            sum(b._shape_as_2d[0] for b in to_concat) + 1,  # pyright: ignore[reportAttributeAccessIssue]
+            sum(b.shape[0] for b in to_concat) + 1,
             dtype=idx_dtype,
         )
-        last_indptr = idx_dtype(0)  # pyright: ignore[reportCallIssue]
+        last_indptr = idx_dtype(0)
         sum_dim = 0
         sum_indices = 0
         for b in to_concat:
             indices[sum_indices : sum_indices + b.indices.size] = b.indices
             sum_indices += b.indices.size
-            idxs = slice(sum_dim, sum_dim + b._shape_as_2d[0])  # pyright: ignore[reportAttributeAccessIssue]
+            idxs = slice(sum_dim, sum_dim + b.shape[0])
             indptr[idxs] = b.indptr[:-1]
             indptr[idxs] += last_indptr
-            sum_dim += b._shape_as_2d[0]  # pyright: ignore[reportAttributeAccessIssue]
+            sum_dim += b.shape[0]
             last_indptr += b.indptr[-1]
         indptr[-1] = last_indptr
         return cls((data, indices, indptr), shape=(sum_dim, constant_dim))

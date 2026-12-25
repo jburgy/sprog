@@ -1,19 +1,23 @@
+# Copyright (c) 2024 Jan Burgy
 """Utilities to implement pandas API with Yale sparse matrices."""
 
 # ruff: noqa: S101
 
 from collections.abc import Iterable, Sequence
 from itertools import pairwise, starmap
-from numbers import Integral
 from operator import __eq__, __sub__
-from typing import cast
 
 import numpy as np
+import numpy.typing as npt
 from scipy import sparse
 
 
 def scatter(
-    indices: Sequence[Integral], *, m: int = -1, n: int = -1, grouping: bool = False
+    indices: Sequence[int] | npt.NDArray[np.integer],
+    *,
+    m: int = -1,
+    n: int = -1,
+    grouping: bool = False,
 ) -> sparse.csr_array:
     """`Scatter`_ consecutive indices of x into (larger) result vector y.
 
@@ -36,19 +40,20 @@ def scatter(
     .. _Scatter: https://w.wiki/CHWk
 
     """
+    indices = np.asarray(indices, dtype=np.intp)
     if m < 0:
-        m = cast("int", max(indices)) + 1
+        m = int(indices.max()) + 1
     k = len(indices)
     if n < 0:
         n = k
-    assert m >= cast("int", max(indices)) + 1
+    assert m >= int(indices.max()) + 1
     assert n >= k
     assert grouping or m >= n
-    return sparse.csr_array((np.ones(shape=k), (indices, range(k))), shape=(m, n))  # pyright: ignore[reportArgumentType, reportCallIssue]
+    return sparse.csr_array((np.ones(shape=k), (indices, np.arange(k))), shape=(m, n))
 
 
 def gather(
-    indices: Sequence[Integral], *, m: int = -1, n: int = -1
+    indices: Sequence[int] | npt.NDArray[np.integer], *, m: int = -1, n: int = -1
 ) -> sparse.csr_array:
     """`Gather`_ subset of x into (smaller) consecutive result vector y.
 
@@ -70,16 +75,17 @@ def gather(
     .. _Gather: https://w.wiki/CHWi
 
     """
+    indices = np.asarray(indices, dtype=np.intp)
     k = len(indices)
     if m < 0:
         m = k
     if n < 0:
-        n = cast("int", max(indices)) + 1
-    assert n >= cast("int", max(indices)) + 1
-    return sparse.csr_array((np.ones(shape=k), (range(k), indices)), shape=(m, n))  # pyright: ignore[reportArgumentType, reportCallIssue]
+        n = int(indices.max()) + 1
+    assert n >= int(indices.max()) + 1
+    return sparse.csr_array((np.ones(shape=k), (np.arange(k), indices)), shape=(m, n))
 
 
-def _increments(s: Sequence[Integral]) -> Iterable[Integral]:
+def _increments(s: Iterable[int]) -> Iterable[int]:
     return starmap(__sub__, pairwise(s))
 
 
@@ -90,7 +96,7 @@ def isrelation(s: sparse.csr_array) -> bool:
 
 def isonto(s: sparse.csr_array) -> bool:
     """Each element of the range has at least one pre-image."""
-    return max(_increments(cast("Sequence[Integral]", s.indptr))) < 0
+    return max(_increments(s.indptr)) < 0
 
 
 def isgather(s: sparse.csr_array) -> bool:
@@ -103,7 +109,7 @@ def isgather(s: sparse.csr_array) -> bool:
     >>> isgather(scatter(range(3)))  # also onto
     np.True_
     """
-    m, n = cast("tuple[int, int]", s.shape)
+    m, n = s.shape
     return m <= n and isrelation(s) and isonto(s)
 
 
@@ -117,7 +123,7 @@ def isscatter(s: sparse.csr_array) -> bool:
     >>> isscatter(gather(range(3)))  # also sequential
     True
     """
-    m, n = cast("tuple[int, int]", s.shape)
+    m, n = s.shape
     return m >= n and isrelation(s) and all(map(__eq__, s.indices, range(n)))
 
 
@@ -137,6 +143,4 @@ def isvariable(s: sparse.csr_array) -> bool:
     >>> isvariable(scatter([1, 3]))  # neither sequential nor onto
     False
     """
-    return isgather(s) and set(_increments(cast("Sequence[Integral]", s.indices))) == {
-        -1
-    }
+    return isgather(s) and set(_increments(s.indices)) == {-1}
