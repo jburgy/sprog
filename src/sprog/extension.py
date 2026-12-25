@@ -1,3 +1,4 @@
+# Copyright (c) 2024 Jan Burgy
 """See :external+pandas:ref:`extending.extension-types`."""
 
 # flake8: noqa: E203

@@ -1,3 +1,4 @@
+# Copyright (c) 2024 Jan Burgy
 """Parse and solve fixed MPS problems."""
 
 # ruff: noqa: S101

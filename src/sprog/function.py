@@ -1,3 +1,4 @@
+# Copyright (c) 2024 Jan Burgy
 """Common functions in Linear Programming."""
 
 # ruff: noqa: S101

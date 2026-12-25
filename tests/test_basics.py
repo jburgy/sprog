@@ -1,3 +1,4 @@
+# Copyright (c) 2024 Jan Burgy
 """Test "Hello, World!" type stuff."""
 
 # ruff: noqa: S101

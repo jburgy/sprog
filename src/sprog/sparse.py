@@ -1,3 +1,4 @@
+# Copyright (c) 2024 Jan Burgy
 """Utilities to implement pandas API with Yale sparse matrices."""
 
 # ruff: noqa: S101

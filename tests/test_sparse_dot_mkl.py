@@ -1,3 +1,4 @@
+# Copyright (c) 2024 Jan Burgy
 """See https://community.intel.com/t5/Intel-oneAPI-Math-Kernel-Library/Pypi-mkl-devel-does-not-contain-symlinks/m-p/1641864."""  # noqa: E501
 
 # ruff: noqa: S101,S603

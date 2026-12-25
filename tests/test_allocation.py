@@ -1,3 +1,4 @@
+# Copyright (c) 2024 Jan Burgy
 """Test margin-minimizing (leverage maximizing) portfolio allocation."""
 
 # flake8: noqa: E203
@@ -65,6 +66,7 @@ def broker_parameters() -> pd.DataFrame:
 def _margin(
     portfolio: pd.DataFrame,
     broker: str,
+    *,
     base_rate: float,
     skew_threshold: float,
     skew_penalty_rate: float,
@@ -91,6 +93,7 @@ def _margin(
 def _check_margin(
     portfolio: pd.DataFrame,
     broker: str,
+    *,
     base_rate: float,
     skew_threshold: float,
     skew_penalty_rate: float,

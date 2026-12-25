@@ -1,3 +1,4 @@
+# Copyright (c) 2024 Jan Burgy
 """Pandas-aware aggregation functions."""
 
 from typing import TYPE_CHECKING, cast

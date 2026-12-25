@@ -1,3 +1,4 @@
+# Copyright (c) 2024 Jan Burgy
 """Test :mod:`sprog.mps`."""
 
 # ruff: noqa: S101
